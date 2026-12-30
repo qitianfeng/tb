@@ -1,0 +1,88 @@
+server:
+  port: ${SERVER_PORT:8080}
+  error:
+    include-stacktrace: never
+    include-message: never
+
+spring:
+  application:
+    name: tb-app
+  datasource:
+    url: ${SPRING_DATASOURCE_URL:jdbc:mysql://127.0.0.1:3306/tb?useUnicode=true&characterEncoding=utf8&serverTimezone=UTC&useSSL=false&allowPublicKeyRetrieval=true}
+    username: ${SPRING_DATASOURCE_USERNAME:tb}
+    password: ${SPRING_DATASOURCE_PASSWORD:}
+    driver-class-name: com.mysql.cj.jdbc.Driver
+    hikari:
+      maximum-pool-size: 20
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: none
+    properties:
+      hibernate:
+        jdbc:
+          time_zone: UTC
+        globally_quoted_identifiers: true
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+    validate-on-migrate: true
+    baseline-on-migrate: false
+  data:
+    redis:
+      host: ${SPRING_DATA_REDIS_HOST:127.0.0.1}
+      port: ${SPRING_DATA_REDIS_PORT:6379}
+      timeout: 2s
+  jackson:
+    serialization:
+      write-dates-as-timestamps: false
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      show-details: never
+
+tb:
+  security:
+    jwt-secret: ${TB_JWT_SECRET:}
+    jwt-ttl-seconds: 7200
+  payment:
+    callback-secret: ${TB_PAYMENT_CALLBACK_SECRET:}
+  admin:
+    phone: ${TB_ADMIN_PHONE:}
+    password: ${TB_ADMIN_PASSWORD:}
+  snowflake:
+    worker-id: ${TB_SNOWFLAKE_WORKER_ID:0}
+  cors:
+    origins: ${TB_CORS_ORIGINS:http://localhost:5173,http://localhost:5174,http://localhost:5175}
+  trade:
+    payment-timeout: 30m
+    timeout-close-interval: 30s
+    timeout-close-batch: 200
+    auto-confirm-days: 10d
+    auto-confirm-interval: 60s
+    auto-confirm-batch: 200
+  refund:
+    merchant-deadline: 48h
+    arbitration-interval: 60s
+    arbitration-batch: 200
+  logistics:
+    speed-factor: 1
+  inventory:
+    reconcile-enabled: true
+    reconcile-cron: "0 0 4 * * *"
+  notification:
+    sms:
+      mock-fail-times: 0
+  demo:
+    enabled: false
+
+logging:
+  pattern:
+    console: "%d{yyyy-MM-dd HH:mm:ss.SSS} %-5level [%X{traceId:-}] %logger{36} - %msg%n"
+  level:
+    root: INFO

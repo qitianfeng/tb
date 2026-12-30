@@ -1,0 +1,16 @@
+tb:
+  demo:
+    enabled: true
+  trade:
+    payment-timeout: 1m
+    timeout-close-interval: 5s
+    auto-confirm-days: 1m
+    auto-confirm-interval: 5s
+  refund:
+    merchant-deadline: 2m
+    arbitration-interval: 5s
+  logistics:
+    speed-factor: 1440
+logging:
+  level:
+    root: INFO
