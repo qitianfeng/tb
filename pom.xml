@@ -131,6 +131,9 @@
           <version>3.2.5</version>
           <configuration>
             <failIfNoSpecifiedTests>false</failIfNoSpecifiedTests>
+            <additionalClasspathElements>
+              <additionalClasspathElement>${project.build.outputDirectory}</additionalClasspathElement>
+            </additionalClasspathElements>
           </configuration>
         </plugin>
         <plugin>
@@ -142,6 +145,9 @@
               <include>**/*IT.java</include>
             </includes>
             <failIfNoSpecifiedTests>false</failIfNoSpecifiedTests>
+            <additionalClasspathElements>
+              <additionalClasspathElement>${project.build.outputDirectory}</additionalClasspathElement>
+            </additionalClasspathElements>
           </configuration>
           <executions>
             <execution>

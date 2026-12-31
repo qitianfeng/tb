@@ -61,14 +61,14 @@ tb:
     origins: ${TB_CORS_ORIGINS:http://localhost:5173,http://localhost:5174,http://localhost:5175}
   trade:
     payment-timeout: 30m
-    timeout-close-interval: 30s
+    timeout-close-interval: PT30S
     timeout-close-batch: 200
     auto-confirm-days: 10d
-    auto-confirm-interval: 60s
+    auto-confirm-interval: PT60S
     auto-confirm-batch: 200
   refund:
     merchant-deadline: 48h
-    arbitration-interval: 60s
+    arbitration-interval: PT60S
     arbitration-batch: 200
   logistics:
     speed-factor: 1

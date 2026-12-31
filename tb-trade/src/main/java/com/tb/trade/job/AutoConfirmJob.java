@@ -40,7 +40,7 @@ public class AutoConfirmJob {
         this.batchSize = batchSize;
     }
 
-    @Scheduled(fixedDelayString = "${tb.trade.auto-confirm-interval:60s}")
+    @Scheduled(fixedDelayString = "${tb.trade.auto-confirm-interval:PT60S}")
     public void run() {
         StringRedisTemplate rt = redis.getIfAvailable();
         String token = UUID.randomUUID().toString();

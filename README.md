@@ -78,8 +78,11 @@ curl -fsS http://localhost:8080/actuator/health
 # 单元测试 + 架构规则
 mvn -q test
 
-# 集成测试（需要 Docker/Testcontainers MySQL；Docker 不可用时跳过，不得声称通过）
-mvn -q -pl tb-app -am -Pit verify -Dit.test=MigrationIT
+# 集成测试（完整 Spring Boot 应用 + 真实 MySQL 8 + Redis 7；入口脚本会准备/清理依赖）
+bash scripts/it/run-integration.sh
+# 等价于 check.sh integration；也可指向已存在的外部实例：
+# TB_IT_DB_URL='jdbc:mysql://127.0.0.1:3306/tb_it?...' TB_IT_DB_USER=... TB_IT_DB_PASSWORD=... \
+# TB_IT_REDIS_HOST=127.0.0.1 TB_IT_REDIS_PORT=6379 bash scripts/it/run-integration.sh
 ```
 
 ## 5. 前端构建

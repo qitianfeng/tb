@@ -37,7 +37,7 @@ public class RefundArbitrationJob {
         this.batchSize = batchSize;
     }
 
-    @Scheduled(fixedDelayString = "${tb.refund.arbitration-interval:60s}")
+    @Scheduled(fixedDelayString = "${tb.refund.arbitration-interval:PT60S}")
     public void run() {
         StringRedisTemplate rt = redis.getIfAvailable();
         String token = UUID.randomUUID().toString();

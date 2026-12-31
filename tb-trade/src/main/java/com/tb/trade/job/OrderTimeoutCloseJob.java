@@ -37,7 +37,7 @@ public class OrderTimeoutCloseJob {
         this.batchSize = batchSize;
     }
 
-    @Scheduled(fixedDelayString = "${tb.trade.timeout-close-interval:30s}")
+    @Scheduled(fixedDelayString = "${tb.trade.timeout-close-interval:PT30S}")
     public void run() {
         StringRedisTemplate rt = redis.getIfAvailable();
         String token = UUID.randomUUID().toString();
