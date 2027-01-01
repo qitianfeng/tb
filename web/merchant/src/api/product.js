@@ -7,4 +7,4 @@ export const updateProduct = (spuId, data) => http.put(`/api/merchant/products/$
 export const onSale = (spuId) => http.post(`/api/merchant/products/${spuId}/on-sale`)
 export const offSale = (spuId) => http.post(`/api/merchant/products/${spuId}/off-sale`)
 export const categoryTree = () => http.get('/api/categories/tree')
-export const categoryAttributes = (categoryId) => http.get(`/api/admin/categories/${categoryId}/attributes`)
+export const categoryAttributes = (categoryId) => http.get(`/api/merchant/categories/${categoryId}/attributes`)

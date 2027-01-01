@@ -15,6 +15,7 @@ import com.tb.common.web.BadRequestException;
 import com.tb.common.web.ForbiddenException;
 import com.tb.common.web.NotFoundException;
 import com.tb.common.web.PageResult;
+import com.tb.common.web.InvalidStateException;
 import com.tb.common.web.StockShortageException;
 import com.tb.common.web.SystemException;
 import com.tb.shop.domain.Shop;
@@ -204,9 +205,9 @@ class OrderServiceTest {
         CartItem c1 = cartItem(101L, 1L, 11L, 1);
         CartItem c2 = cartItem(102L, 1L, 11L, 2);
         CartItem c3 = cartItem(103L, 1L, 13L, 1);
-        when(cartItemRepository.findById(101L)).thenReturn(Optional.of(c1));
-        when(cartItemRepository.findById(102L)).thenReturn(Optional.of(c2));
-        when(cartItemRepository.findById(103L)).thenReturn(Optional.of(c3));
+        when(cartItemRepository.lockById(101L)).thenReturn(Optional.of(c1));
+        when(cartItemRepository.lockById(102L)).thenReturn(Optional.of(c2));
+        when(cartItemRepository.lockById(103L)).thenReturn(Optional.of(c3));
 
         service.createOrder(1L, "k1", cart(List.of("101", "102", "103")));
         List<Order> orders = captureSavedOrders();
@@ -356,6 +357,54 @@ class OrderServiceTest {
     }
 
     @Test
+    void amountOverflowIsRejectedBeforeReservation() {
+        when(productService.getSku(11L)).thenReturn(new SkuInfo(11L, 10L, Long.MAX_VALUE, 10, 0, 0));
+        BadRequestException ex = assertThrows(BadRequestException.class,
+                () -> service.createOrder(1L, "k1", buyNow("11", 2, null)));
+        assertTrue(ex.getMessage().contains("金额"));
+        verify(inventoryService, never()).reserve(anyString(), anyLong(), anyInt());
+        verify(orderRepository, never()).saveAll(any());
+    }
+
+    @Test
+    void freshProcessingIdempotencyRecordIsNotTakenOver() {
+        String digest = DigestUtil.sha256Hex(
+                "source=BUY_NOW;skuId=11;quantity=3;address=张三|13800000001|浙江|杭州|西湖|文三路1号;totalAmount=6797");
+        IdempotencyRecord fresh = new IdempotencyRecord();
+        fresh.id = 7L;
+        fresh.userId = 1L;
+        fresh.idemKey = "k1";
+        fresh.requestDigest = digest;
+        fresh.status = "PROCESSING";
+        fresh.expireAt = NOW.plus(Duration.ofHours(24));
+        fresh.updatedAt = NOW.minus(Duration.ofMinutes(1));
+        when(idempotencyRepository.findByUserIdAndIdemKey(1L, "k1")).thenReturn(Optional.of(fresh));
+        when(idempotencyRepository.lockByUserIdAndIdemKey(1L, "k1")).thenReturn(Optional.of(fresh));
+        assertThrows(InvalidStateException.class, () -> service.createOrder(1L, "k1", buyNow("11", 3, 6797L)));
+        verify(orderRepository, never()).saveAll(any());
+        verify(inventoryService, never()).reserve(anyString(), anyLong(), anyInt());
+    }
+
+    @Test
+    void staleProcessingIdempotencyRecordIsTakenOver() {
+        String digest = DigestUtil.sha256Hex(
+                "source=BUY_NOW;skuId=11;quantity=3;address=张三|13800000001|浙江|杭州|西湖|文三路1号;totalAmount=6797");
+        IdempotencyRecord stale = new IdempotencyRecord();
+        stale.id = 8L;
+        stale.userId = 1L;
+        stale.idemKey = "k1";
+        stale.requestDigest = digest;
+        stale.status = "PROCESSING";
+        stale.expireAt = NOW.plus(Duration.ofHours(24));
+        stale.updatedAt = NOW.minus(Duration.ofMinutes(6));
+        when(idempotencyRepository.findByUserIdAndIdemKey(1L, "k1")).thenReturn(Optional.of(stale));
+        when(idempotencyRepository.lockByUserIdAndIdemKey(1L, "k1")).thenReturn(Optional.of(stale));
+        service.createOrder(1L, "k1", buyNow("11", 3, 6797L));
+        verify(orderRepository).saveAll(any());
+        assertEquals("SUCCESS", stale.status);
+    }
+
+    @Test
     void stockShortagePropagatesAndNoOrderIsSaved() {
         org.mockito.Mockito.doThrow(new StockShortageException("库存不足"))
                 .when(inventoryService).reserve(anyString(), eq(11L), eq(3));
@@ -366,10 +415,10 @@ class OrderServiceTest {
 
     @Test
     void cartOwnershipAndResourceErrors() {
-        when(cartItemRepository.findById(101L)).thenReturn(Optional.empty());
+        when(cartItemRepository.lockById(101L)).thenReturn(Optional.empty());
         assertThrows(NotFoundException.class, () -> service.createOrder(1L, "k1", cart(List.of("101"))));
 
-        when(cartItemRepository.findById(102L)).thenReturn(Optional.of(cartItem(102L, 2L, 11L, 1)));
+        when(cartItemRepository.lockById(102L)).thenReturn(Optional.of(cartItem(102L, 2L, 11L, 1)));
         assertThrows(ForbiddenException.class, () -> service.createOrder(1L, "k1", cart(List.of("102"))));
 
         when(productService.getSku(99L)).thenReturn(null);

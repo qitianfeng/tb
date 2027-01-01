@@ -1,5 +1,7 @@
 package com.tb.shop;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.tb.common.contract.AuditCommand;
 import com.tb.common.contract.NotifyCommand;
 import com.tb.common.id.SnowflakeIdGenerator;
@@ -19,6 +21,7 @@ import com.tb.shop.service.ShopService;
 import com.tb.user.service.UserService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.dao.DataIntegrityViolationException;
 
@@ -186,6 +189,19 @@ class ShopServiceTest {
         assertThrows(BadRequestException.class, () -> service.audit(9L, 5L, false, null));
         assertThrows(BadRequestException.class, () -> service.audit(9L, 5L, false, "x".repeat(201)));
         assertThrows(BadRequestException.class, () -> service.audit(9L, 5L, null, "x"));
+    }
+
+    @Test
+    void auditRejectStoresReasonAsValidJson() throws Exception {
+        Shop shop = shop(5L, 1L, "PENDING_REVIEW");
+        when(shopRepository.findById(5L)).thenReturn(Optional.of(shop));
+        when(shopRepository.reject(eq(5L), eq(9L), any(), any())).thenReturn(1);
+        String reason = "a\\b\nc\"d\t";
+        service.audit(9L, 5L, false, reason);
+        ArgumentCaptor<AuditCommand> captor = ArgumentCaptor.forClass(AuditCommand.class);
+        verify(auditPort).record(captor.capture());
+        JsonNode detail = new ObjectMapper().readTree(captor.getValue().detailJson());
+        assertEquals(reason.trim(), detail.path("reason").asText());
     }
 
     @Test

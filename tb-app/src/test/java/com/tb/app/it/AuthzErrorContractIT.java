@@ -81,6 +81,53 @@ class AuthzErrorContractIT extends AbstractIntegrationIT {
     }
 
     @Test
+    void merchantCanReadAttributeTemplateAndPathVariantsAreDenied() {
+        Account admin = admin();
+        Account merchant = registerAndLogin("13900000141", "模板商家");
+        Account buyer = registerAndLogin("13900000142", "模板买家");
+        long leaf = createLeafCategory(admin, "模板");
+        ok(call("POST", "/api/admin/categories/" + leaf + "/attributes", admin.token(),
+                Map.of("name", "尺码", "type", "SELECT", "required", true, "spec", true, "sort", 1,
+                        "options", List.of(Map.of("value", "S", "sort", 1), Map.of("value", "M", "sort", 2))),
+                Map.of()));
+
+        expectError("GET", "/api/merchant/categories/" + leaf + "/attributes", null, null, Map.of(), 401, 40100);
+        expectError("GET", "/api/merchant/categories/" + leaf + "/attributes", buyer.token(), null, Map.of(), 403, 40300);
+        expectError("GET", "/api/merchant/categories/" + leaf + "/attributes", merchant.token(), null, Map.of(), 403, 40300);
+
+        createActiveShop(merchant, admin, leaf, "模板店" + (System.nanoTime() % 100000), 0);
+        JsonNode attrs = ok(call("GET", "/api/merchant/categories/" + leaf + "/attributes", merchant.token(), null, Map.of()));
+        assertTrue(attrs.toString().contains("尺码"), "商家应能读取属性模板: " + attrs);
+        ok(call("GET", "/api/admin/categories/" + leaf + "/attributes", admin.token(), null, Map.of()));
+
+        expectError("GET", "/api/admin;x/shops", buyer.token(), null, Map.of(), 403, 40300);
+        expectError("GET", "/api/admin%3Bx/shops", buyer.token(), null, Map.of(), 403, 40300);
+        expectError("GET", "/api/merchant;x/orders", merchant.token(), null, Map.of(), 403, 40300);
+        expectError("GET", "/api/admin;x/shops", null, null, Map.of(), 403, 40300);
+    }
+
+    @Test
+    void auditRejectReasonWithSpecialCharactersIsStoredAsJson() throws Exception {
+        Account admin = admin();
+        Account merchant = registerAndLogin("13900000151", "特殊字符商家");
+        long leaf = createLeafCategory(admin, "特殊");
+        JsonNode applied = ok(call("POST", "/api/merchant/shops", merchant.token(),
+                Map.of("shopName", "特殊店" + (System.nanoTime() % 100000),
+                        "mainCategoryId", Long.toString(leaf), "contactName", "张三",
+                        "contactPhone", merchant.phone()), Map.of()));
+        long shopId = Long.parseLong(applied.path("shopId").asText());
+        String reason = "a\\b\nc\"d\t";
+        ok(call("POST", "/api/admin/shops/" + shopId + "/audit", admin.token(),
+                Map.of("approved", false, "reason", reason), Map.of()));
+        assertEquals("REJECTED", jdbc.queryForObject("SELECT status FROM shop WHERE id = ?", String.class, shopId));
+        String detail = jdbc.queryForObject(
+                "SELECT detail FROM audit_log WHERE action = 'SHOP_AUDIT' AND object_id = ?",
+                String.class, Long.toString(shopId));
+        JsonNode detailNode = objectMapper.readTree(detail);
+        assertEquals(reason.trim(), detailNode.path("reason").asText());
+    }
+
+    @Test
     void categoryTreeUsesRedisCacheAndInvalidatesOnWrite() {
         Account admin = admin();
         String codePrefix = "cache" + System.nanoTime();

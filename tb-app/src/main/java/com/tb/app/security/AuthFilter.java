@@ -45,7 +45,11 @@ public class AuthFilter extends OncePerRequestFilter {
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
             throws ServletException, IOException {
         String method = request.getMethod();
-        String path = request.getRequestURI();
+        String path = resolvePath(request);
+        if (path == null) {
+            deny(response, request.getRequestURI(), "非法请求路径");
+            return;
+        }
         if ("OPTIONS".equalsIgnoreCase(method)) {
             chain.doFilter(request, response);
             return;
@@ -89,6 +93,31 @@ public class AuthFilter extends OncePerRequestFilter {
         } finally {
             AuthContext.clear();
         }
+    }
+
+    /**
+     * 使用规范化后的请求路径做鉴权匹配。Servlet 容器/Spring MVC 会剥离路径段中的矩阵参数，
+     * 若直接用原始 requestURI 做前缀匹配，/api/admin;x/... 会绕过角色校验。
+     * 这里统一拒绝分号、编码、反斜杠、重复斜杠与点段等可能改变 MVC 路由结果的形态。
+     */
+    private String resolvePath(HttpServletRequest request) {
+        String raw = request.getRequestURI();
+        if (raw == null || raw.isEmpty()) return "/";
+        String contextPath = request.getContextPath();
+        if (contextPath != null && !contextPath.isEmpty() && raw.startsWith(contextPath)) {
+            raw = raw.substring(contextPath.length());
+            if (raw.isEmpty()) raw = "/";
+        }
+        if (!raw.startsWith("/")) return null;
+        if (raw.indexOf(';') >= 0 || raw.indexOf('%') >= 0 || raw.indexOf('\\') >= 0
+                || raw.indexOf('\0') >= 0 || raw.indexOf('\r') >= 0 || raw.indexOf('\n') >= 0) {
+            return null;
+        }
+        if (raw.contains("//")) return null;
+        for (String segment : raw.split("/", -1)) {
+            if (".".equals(segment) || "..".equals(segment)) return null;
+        }
+        return raw;
     }
 
     private AuthPrincipal authenticate(HttpServletRequest request) {

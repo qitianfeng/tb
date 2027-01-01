@@ -8,6 +8,7 @@ import com.tb.common.spi.AuditPort;
 import com.tb.common.spi.CategoryLookupPort;
 import com.tb.common.spi.NotificationPort;
 import com.tb.common.spi.TimeProvider;
+import com.tb.common.util.JsonUtil;
 import com.tb.common.web.BadRequestException;
 import com.tb.common.web.ForbiddenException;
 import com.tb.common.web.InvalidStateException;
@@ -251,7 +252,8 @@ public class ShopService {
         AuditPort ap = auditPort.getIfAvailable();
         if (ap != null) {
             ap.record(new AuditCommand(adminId, "PLATFORM_ADMIN", "SHOP_AUDIT", "SHOP", Long.toString(shopId),
-                    approved ? "APPROVED" : "REJECTED", "{\"reason\":\"" + (approved ? "" : trimmedReason.replace("\"", "'")) + "\"}"));
+                    approved ? "APPROVED" : "REJECTED",
+                    JsonUtil.reasonDetail(approved ? "" : trimmedReason)));
         }
         Shop fresh = shopRepository.findById(shopId).orElse(shop);
         if (approved) {

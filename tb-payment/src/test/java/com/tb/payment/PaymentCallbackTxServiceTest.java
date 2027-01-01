@@ -158,12 +158,17 @@ class PaymentCallbackTxServiceTest {
     }
 
     @Test
-    void casLosingToPaidOrderIsTreatedAsSuccess() {
-        when(paymentRepository.lockByPaymentNo("P1")).thenReturn(Optional.of(payment("INIT")));
+    void casLosingToPaidOrderIsTreatedAsSuccessAndSyncsPayment() {
+        Payment p = payment("INIT");
+        when(paymentRepository.lockByPaymentNo("P1")).thenReturn(Optional.of(p));
         when(orderService.requireByNo("O1")).thenReturn(order("PENDING_PAYMENT"), order("PAID"));
         when(stateMachine.transit(eq("O1"), any(), any(), any(), any(), anyLong(), any())).thenReturn(false);
 
         service.process("N1", "P1", 6797L, "SUCCESS");
+        assertEquals("SUCCESS", p.status);
+        assertEquals(NOW, p.paidAt);
+        assertEquals(NOW, p.updatedAt);
+        verify(paymentRepository).saveAndFlush(p);
         verify(notifyLogService).upsert("N1", "P1", 6797L, "OK", "OK", null);
         verify(inventoryService, never()).confirmSale(anyString(), anyLong(), org.mockito.ArgumentMatchers.anyInt());
     }

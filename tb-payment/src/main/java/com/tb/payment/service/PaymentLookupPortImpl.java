@@ -5,6 +5,8 @@ import com.tb.common.spi.TimeProvider;
 import com.tb.payment.repository.PaymentRepository;
 import org.springframework.stereotype.Component;
 
+import java.util.Optional;
+
 @Component
 public class PaymentLookupPortImpl implements PaymentLookupPort {
     private final PaymentRepository paymentRepository;
@@ -28,5 +30,10 @@ public class PaymentLookupPortImpl implements PaymentLookupPort {
     @Override
     public void lockPaymentByOrderNo(String orderNo) {
         paymentRepository.lockByOrderNo(orderNo);
+    }
+
+    @Override
+    public Optional<String> findPaymentNoByOrderNo(String orderNo) {
+        return paymentRepository.findByOrderNo(orderNo).map(p -> p.paymentNo);
     }
 }

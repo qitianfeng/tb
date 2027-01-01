@@ -179,6 +179,9 @@ class ProductServiceTest {
                         List.of(new ProductService.SkuRequest(null, -1L, 1, List.of())))));
         assertThrows(BadRequestException.class, () -> service.create(1L,
                 new ProductService.ProductRequest("10", "t", List.of(), List.of(),
+                        List.of(new ProductService.SkuRequest(null, ProductService.MAX_SKU_PRICE + 1, 1, List.of())))));
+        assertThrows(BadRequestException.class, () -> service.create(1L,
+                new ProductService.ProductRequest("10", "t", List.of(), List.of(),
                         List.of(new ProductService.SkuRequest(null, 1L, null, List.of())))));
         assertThrows(BadRequestException.class, () -> service.create(1L,
                 new ProductService.ProductRequest("10", "t", List.of(), List.of(),
@@ -254,6 +257,9 @@ class ProductServiceTest {
         when(skuRepository.findBySpuId(50L)).thenReturn(List.of(sku(11L, 0L, 10, 0, 0)));
         assertThrows(BadRequestException.class, () -> service.onSale(1L, 50L));
 
+        when(skuRepository.findBySpuId(50L)).thenReturn(List.of(sku(11L, ProductService.MAX_SKU_PRICE + 1, 10, 0, 0)));
+        assertThrows(BadRequestException.class, () -> service.onSale(1L, 50L));
+
         when(skuRepository.findBySpuId(50L)).thenReturn(List.of(sku(11L, 1999L, 10, 0, 0)));
         when(spuAttributeValueRepository.findBySpuId(50L)).thenReturn(List.of());
         BadRequestException ex = assertThrows(BadRequestException.class, () -> service.onSale(1L, 50L));
@@ -302,6 +308,32 @@ class ProductServiceTest {
 
         when(spuRepository.findById(51L)).thenReturn(Optional.empty());
         assertThrows(NotFoundException.class, () -> service.offSale(1L, 51L));
+    }
+
+    @Test
+    void updateSwapSkusClearsOldSignaturesAndSucceeds() {
+        Spu spu = spu(50L, "DRAFT");
+        when(spuRepository.findById(50L)).thenReturn(Optional.of(spu));
+        when(spuRepository.saveAndFlush(any(Spu.class))).thenAnswer(inv -> inv.getArgument(0));
+        Sku s = sku(11L, 1500L, 10, 0, 0);
+        Sku m = sku(12L, 1600L, 10, 0, 0);
+        s.specSignature = "101:S";
+        m.specSignature = "101:M";
+        when(skuRepository.findBySpuId(50L)).thenReturn(List.of(s, m));
+        when(skuRepository.save(any(Sku.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(skuRepository.saveAndFlush(any(Sku.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        ProductService.ProductRequest req = new ProductService.ProductRequest("10", "交换规格",
+                List.of("http://a/2.jpg"),
+                List.of(new ProductService.AttributeValueRequest("100", "棉")),
+                List.of(new ProductService.SkuRequest("11", 1500L, 10,
+                                List.of(new ProductService.SpecRequest("101", "M"))),
+                        new ProductService.SkuRequest("12", 1600L, 10,
+                                List.of(new ProductService.SpecRequest("101", "S")))));
+        service.update(1L, 50L, req);
+        assertEquals("101:M", s.specSignature);
+        assertEquals("101:S", m.specSignature);
+        verify(skuRepository, never()).delete(any());
     }
 
     @Test

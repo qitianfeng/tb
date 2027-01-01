@@ -36,7 +36,8 @@ public class SandboxPaymentGateway implements PaymentGateway {
         } catch (Exception e) {
             throw new ForbiddenException("回调验签失败");
         }
-        if (Math.abs(Instant.now().getEpochSecond() - ts) > 300) {
+        long now = Instant.now().getEpochSecond();
+        if (ts < now - 300 || ts > now + 300) {
             throw new ForbiddenException("回调验签失败");
         }
         String expected = sign(paymentNo, amount, notifyId, timestamp.trim());

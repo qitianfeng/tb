@@ -325,6 +325,50 @@ class TradeFlowIT extends AbstractIntegrationIT {
         assertTrue(keys.size() >= 4, "看板应返回 4 项指标: " + keys);
     }
 
+    @Test
+    void editingProductSwapsSkuSpecsWithoutConflict() {
+        Account admin = admin();
+        Account merchant = registerAndLogin("13900000161", "交换商家");
+        long leaf = createLeafCategory(admin, "交换");
+        JsonNode size = ok(call("POST", "/api/admin/categories/" + leaf + "/attributes", admin.token(),
+                Map.of("name", "尺码", "type", "SELECT", "required", false, "spec", true, "sort", 1,
+                        "options", List.of(Map.of("value", "S", "sort", 1), Map.of("value", "M", "sort", 2))),
+                Map.of()));
+        long sizeId = Long.parseLong(size.path("id").asText());
+        createActiveShop(merchant, admin, leaf, "交换店" + (System.nanoTime() % 100000), 0);
+
+        Map<String, Object> createReq = new LinkedHashMap<>();
+        createReq.put("categoryId", Long.toString(leaf));
+        createReq.put("title", "交换商品" + (System.nanoTime() % 100000));
+        createReq.put("images", List.of("https://example.com/a.jpg"));
+        createReq.put("attributes", List.of());
+        createReq.put("skus", List.of(
+                Map.of("price", 1000, "stock", 5,
+                        "specs", List.of(Map.of("attributeId", Long.toString(sizeId), "value", "S"))),
+                Map.of("price", 1200, "stock", 5,
+                        "specs", List.of(Map.of("attributeId", Long.toString(sizeId), "value", "M")))));
+        JsonNode created = ok(call("POST", "/api/merchant/products", merchant.token(), createReq, Map.of()));
+        long spuId = Long.parseLong(created.path("spuId").asText());
+        JsonNode detail = ok(call("GET", "/api/merchant/products/" + spuId, merchant.token(), null, Map.of()));
+        long skuS = skuIdBySpec(detail, "S");
+        long skuM = skuIdBySpec(detail, "M");
+
+        Map<String, Object> updateReq = new LinkedHashMap<>();
+        updateReq.put("categoryId", Long.toString(leaf));
+        updateReq.put("title", "交换商品" + (System.nanoTime() % 100000));
+        updateReq.put("images", List.of("https://example.com/a.jpg"));
+        updateReq.put("attributes", List.of());
+        updateReq.put("skus", List.of(
+                Map.of("skuId", Long.toString(skuS), "price", 1000, "stock", 5,
+                        "specs", List.of(Map.of("attributeId", Long.toString(sizeId), "value", "M"))),
+                Map.of("skuId", Long.toString(skuM), "price", 1200, "stock", 5,
+                        "specs", List.of(Map.of("attributeId", Long.toString(sizeId), "value", "S")))));
+        ok(call("PUT", "/api/merchant/products/" + spuId, merchant.token(), updateReq, Map.of()));
+        JsonNode after = ok(call("GET", "/api/merchant/products/" + spuId, merchant.token(), null, Map.of()));
+        assertEquals("M", skuNode(after, skuS).path("specs").get(0).path("value").asText());
+        assertEquals("S", skuNode(after, skuM).path("specs").get(0).path("value").asText());
+    }
+
     private long count(String sql, Object... args) {
         Long v = jdbc.queryForObject(sql, Long.class, args);
         return v == null ? 0 : v;

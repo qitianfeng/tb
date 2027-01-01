@@ -7,13 +7,16 @@ import com.tb.common.contract.NotifyCommand;
 import com.tb.common.id.SnowflakeIdGenerator;
 import com.tb.common.spi.AuditPort;
 import com.tb.common.spi.NotificationPort;
+import com.tb.common.spi.PaymentLookupPort;
 import com.tb.common.spi.TimeProvider;
+import com.tb.common.util.JsonUtil;
 import com.tb.common.web.BadRequestException;
 import com.tb.common.web.ForbiddenException;
 import com.tb.common.web.InvalidStateException;
 import com.tb.common.web.NotFoundException;
 import com.tb.common.web.PageResult;
 import com.tb.common.web.PageValidator;
+import com.tb.common.web.SystemException;
 import com.tb.payment.gateway.PaymentGateway;
 import com.tb.refund.domain.Refund;
 import com.tb.refund.repository.RefundRepository;
@@ -59,6 +62,7 @@ public class RefundService {
     private final ShopService shopService;
     private final InventoryService inventoryService;
     private final PaymentGateway paymentGateway;
+    private final PaymentLookupPort paymentLookupPort;
     private final SnowflakeIdGenerator idGenerator;
     private final TimeProvider timeProvider;
     private final ObjectProvider<AuditPort> auditPort;
@@ -70,6 +74,7 @@ public class RefundService {
     public RefundService(RefundRepository refundRepository, RefundStateMachine refundStateMachine,
                          OrderService orderService, OrderStateMachine orderStateMachine, ShopService shopService,
                          InventoryService inventoryService, PaymentGateway paymentGateway,
+                         PaymentLookupPort paymentLookupPort,
                          SnowflakeIdGenerator idGenerator, TimeProvider timeProvider,
                          ObjectProvider<AuditPort> auditPort, ObjectProvider<NotificationPort> notificationPort,
                          UserService userService,
@@ -82,6 +87,7 @@ public class RefundService {
         this.shopService = shopService;
         this.inventoryService = inventoryService;
         this.paymentGateway = paymentGateway;
+        this.paymentLookupPort = paymentLookupPort;
         this.idGenerator = idGenerator;
         this.timeProvider = timeProvider;
         this.auditPort = auditPort;
@@ -277,7 +283,10 @@ public class RefundService {
                 OrderAction.REFUND_AGREE, actor, handlerId, null)) {
             throw new InvalidStateException("订单状态已变化，请重试");
         }
-        paymentGateway.refund(r.orderNo, r.refundNo, r.amount);
+        String paymentNo = paymentLookupPort.findPaymentNoByOrderNo(r.orderNo)
+                .filter(no -> !no.isBlank())
+                .orElseThrow(() -> new SystemException("支付单不存在，无法退款"));
+        paymentGateway.refund(paymentNo, r.refundNo, r.amount);
         if (Boolean.TRUE.equals(r.restockRequired)) {
             List<OrderItem> items = orderService.items(r.orderNo);
             items.sort(Comparator.comparingLong(i -> i.skuId));
@@ -314,7 +323,7 @@ public class RefundService {
             throw new InvalidStateException("订单状态已变化，请重试");
         }
         audit(handlerId, actor == ActorType.PLATFORM ? "PLATFORM_ADMIN" : "MERCHANT", auditAction, r.refundNo, "REJECTED",
-                "{\"reason\":\"" + reason.replace("\"", "'") + "\"}");
+                JsonUtil.reasonDetail(reason));
         notify(r.userId, "BUYER", "REFUND_REJECTED", r.refundNo, "退款被拒绝：" + r.refundNo,
                 "退款单 " + r.refundNo + " 被拒绝：" + reason,
                 List.of(Channel.IN_APP, Channel.SMS), "REFUND_REJECTED",

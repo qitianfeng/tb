@@ -138,6 +138,20 @@ class CartServiceTest {
     }
 
     @Test
+    void listMarksOverflowingSubtotalAsInvalid() {
+        when(productService.getSku(17L)).thenReturn(new SkuInfo(17L, 10L, Long.MAX_VALUE, 10, 0, 0));
+        when(cartItemRepository.findByUserIdOrderByUpdatedAtDescIdDesc(1L))
+                .thenReturn(List.of(item(101L, 1L, 17L, 2, true)));
+        Map<String, Object> resp = service.list(1L);
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> items = (List<Map<String, Object>>) resp.get("items");
+        assertEquals(false, items.get(0).get("valid"));
+        assertEquals("AMOUNT_OVERFLOW", items.get(0).get("invalidReason"));
+        assertEquals(0L, items.get(0).get("subtotal"));
+        assertEquals(0L, resp.get("selectedAmount"));
+    }
+
+    @Test
     void listMarksInvalidReasonsAndSumsSelectedValidItems() {
         List<CartItem> items = List.of(
                 item(1L, 1L, 11L, 2, true),

@@ -195,6 +195,36 @@ class AuthFilterTest {
     }
 
     @Test
+    void rejectsSuspiciousPathVariantsBeforeRoleMatching() throws Exception {
+        authenticate("tok", "ACTIVE", "BUYER", "MERCHANT");
+        String[] paths = {
+                "/api/admin;x/shops", "/api/admin;x/categories", "/api/admin%3Bx/shops",
+                "/api/admin//shops", "/api/admin/./shops", "/api/admin/../admin/shops",
+                "/api/merchant;x/orders", "/api/admin/shops;x"
+        };
+        for (String p : paths) {
+            MockHttpServletRequest req = request("GET", p);
+            req.addHeader(JwtConstants.HEADER, "Bearer tok");
+            MockHttpServletResponse resp = new MockHttpServletResponse();
+            assertTrue(!call(req, resp), p);
+            assertEquals(403, resp.getStatus(), p);
+            assertEquals(40300, bodyCode(resp), p);
+        }
+        verify(shopService, never()).requireActiveByOwner(anyLong());
+
+        MockHttpServletResponse anonymous = new MockHttpServletResponse();
+        assertTrue(!call(request("GET", "/api/admin;x/shops"), anonymous));
+        assertEquals(403, anonymous.getStatus());
+        assertEquals(40300, bodyCode(anonymous));
+
+        // 正常后台路径仍按角色矩阵工作
+        authenticate("tok", "ACTIVE", "PLATFORM_ADMIN");
+        MockHttpServletRequest adminReq = request("GET", "/api/admin/shops");
+        adminReq.addHeader(JwtConstants.HEADER, "Bearer tok");
+        assertTrue(call(adminReq, new MockHttpServletResponse()));
+    }
+
+    @Test
     void merchantEntryPathsAllowBuyers() throws Exception {
         authenticate("tok", "ACTIVE", "BUYER");
         String[][] entries = {

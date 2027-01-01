@@ -72,6 +72,11 @@ public class PaymentCallbackTxService {
         if (!ok) {
             Order fresh = orderService.requireByNo(order.orderNo);
             if (OrderStatus.PAID.name().equals(fresh.status)) {
+                // 订单已支付但支付单未同步（历史不一致数据）时补齐支付单状态
+                payment.status = "SUCCESS";
+                payment.paidAt = now;
+                payment.updatedAt = now;
+                paymentRepository.saveAndFlush(payment);
                 notifyLogService.upsert(notifyId, paymentNo, amount, "OK", "OK", null);
                 return;
             }

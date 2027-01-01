@@ -12,6 +12,7 @@ import com.tb.common.id.SnowflakeIdGenerator;
 import com.tb.common.spi.NotificationPort;
 import com.tb.common.spi.TimeProvider;
 import com.tb.common.util.DigestUtil;
+import com.tb.common.util.MoneyUtil;
 import com.tb.common.web.BadRequestException;
 import com.tb.common.web.ForbiddenException;
 import com.tb.common.web.InvalidStateException;
@@ -50,6 +51,7 @@ import java.util.regex.Pattern;
 public class OrderService {
     private static final Pattern IDEM_KEY = Pattern.compile("^[\\x21-\\x7E]{1,64}$");
     private static final Pattern PHONE = Pattern.compile("^1[3-9]\\d{9}$");
+    private static final Duration PROCESSING_TAKEOVER = Duration.ofMinutes(5);
 
     private final OrderRepository orderRepository;
     private final OrderItemRepository orderItemRepository;
@@ -181,6 +183,7 @@ public class OrderService {
             if (locked.expireAt.isAfter(now)) {
                 if (!digest.equals(locked.requestDigest)) throw new BadRequestException("幂等键与请求内容不一致");
                 if ("SUCCESS".equals(locked.status)) return parseSnapshot(locked.responseSnapshot);
+                ensureProcessingTakeoverAllowed(locked, now);
                 // PROCESSING 脏记录接管
                 locked.updatedAt = now;
                 locked.status = "PROCESSING";
@@ -200,6 +203,7 @@ public class OrderService {
                 if (locked.expireAt.isAfter(now)) {
                     if (!digest.equals(locked.requestDigest)) throw new BadRequestException("幂等键与请求内容不一致");
                     if ("SUCCESS".equals(locked.status)) return parseSnapshot(locked.responseSnapshot);
+                    ensureProcessingTakeoverAllowed(locked, now);
                     locked.updatedAt = now;
                     idempotencyRepository.save(locked);
                 } else {
@@ -217,7 +221,7 @@ public class OrderService {
         if ("CART".equals(req.source())) {
             for (String idText : req.cartItemIds()) {
                 long id = parseId(idText, "购物车条目ID格式不正确");
-                CartItem ci = cartItemRepository.findById(id).orElseThrow(() -> new NotFoundException("购物车条目不存在"));
+                CartItem ci = cartItemRepository.lockById(id).orElseThrow(() -> new NotFoundException("购物车条目不存在"));
                 if (!ci.userId.equals(userId)) throw new ForbiddenException("无权操作该购物车条目");
                 cartItems.add(ci);
                 lines.add(resolveLine(ci.skuId, ci.quantity));
@@ -242,10 +246,10 @@ public class OrderService {
         long total = 0;
         for (Map.Entry<Long, List<Line>> e : byShop.entrySet()) {
             long itemAmount = 0;
-            for (Line l : e.getValue()) itemAmount += l.sku.price() * l.quantity;
+            for (Line l : e.getValue()) itemAmount = addAmount(itemAmount, lineAmount(l.sku.price(), l.quantity));
             long shippingFee = e.getValue().get(0).shop.shippingFee;
-            long payAmount = itemAmount + shippingFee;
-            total += payAmount;
+            long payAmount = addAmount(itemAmount, shippingFee);
+            total = addAmount(total, payAmount);
             Order order = new Order();
             order.id = idGenerator.nextId();
             order.orderNo = idGenerator.nextString();
@@ -291,7 +295,7 @@ public class OrderService {
                 oi.specText = productService.specText(l.skuId);
                 oi.price = l.sku.price();
                 oi.quantity = l.quantity;
-                oi.itemAmount = l.sku.price() * l.quantity;
+                oi.itemAmount = lineAmount(l.sku.price(), l.quantity);
                 orderItemRepository.save(oi);
             }
             Address addr = new Address();
@@ -500,6 +504,30 @@ public class OrderService {
 
     private boolean blank(String s) { return s == null || s.trim().isEmpty(); }
     private String trim(String s) { return s == null ? "" : s.trim(); }
+
+    /** 历史脏 PROCESSING 需超过 5 分钟才允许接管（SPEC-017）；未到期视为处理中。 */
+    private static void ensureProcessingTakeoverAllowed(IdempotencyRecord locked, Instant now) {
+        if ("PROCESSING".equals(locked.status) && locked.updatedAt != null
+                && locked.updatedAt.isAfter(now.minus(PROCESSING_TAKEOVER))) {
+            throw new InvalidStateException("订单处理中，请稍后重试");
+        }
+    }
+
+    private static long lineAmount(long price, int quantity) {
+        try {
+            return MoneyUtil.multiply(price, quantity);
+        } catch (ArithmeticException e) {
+            throw new BadRequestException("订单金额超出范围");
+        }
+    }
+
+    private static long addAmount(long a, long b) {
+        try {
+            return Math.addExact(a, b);
+        } catch (ArithmeticException e) {
+            throw new BadRequestException("订单金额超出范围");
+        }
+    }
 
     private long parseId(String text, String msg) {
         if (text == null || text.isBlank()) throw new BadRequestException(msg);

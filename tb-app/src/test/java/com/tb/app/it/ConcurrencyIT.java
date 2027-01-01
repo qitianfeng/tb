@@ -1,5 +1,6 @@
 package com.tb.app.it;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import org.junit.jupiter.api.Test;
 
 import javax.crypto.Mac;
@@ -7,6 +8,7 @@ import javax.crypto.spec.SecretKeySpec;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CountDownLatch;
@@ -55,6 +57,34 @@ class ConcurrencyIT extends AbstractIntegrationIT {
         assertEquals(10L, count("SELECT COUNT(*) FROM stock_flow WHERE sku_id = ? AND change_type = 'RESERVE'", product.skuS()));
         assertEquals(10L, count("SELECT COALESCE(SUM(change_qty), 0) FROM stock_flow WHERE sku_id = ? AND change_type = 'RESERVE'",
                 product.skuS()));
+    }
+
+    @Test
+    void concurrentCartCheckoutWithDifferentKeysCreatesSingleOrder() throws Exception {
+        Account admin = admin();
+        Account merchant = registerAndLogin("13900000091", "购物车并发商家");
+        Account buyer = registerAndLogin("13900000092", "购物车并发买家");
+        long leaf = createLeafCategory(admin, "购物车并发");
+        createActiveShop(merchant, admin, leaf, "购物车并发店" + (System.nanoTime() % 100000), 0);
+        ProductFixture product = createSimpleProduct(merchant, leaf, "购物车并发商品" + (System.nanoTime() % 100000), 1000, 5);
+        JsonNode added = ok(call("POST", "/api/cart", buyer.token(),
+                Map.of("skuId", Long.toString(product.skuS()), "quantity", 1), Map.of()));
+        String cartItemId = added.path("cartItemId").asText();
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("source", "CART");
+        body.put("cartItemIds", List.of(cartItemId));
+        body.put("address", address(buyer.phone()));
+        String prefix = "it-cart-conc-" + System.nanoTime();
+        List<HttpResult> results = concurrently(10, i ->
+                call("POST", "/api/orders", buyer.token(), body, Map.of("Idempotency-Key", prefix + "-" + i)));
+        long success = results.stream().filter(r -> r.code() == 0).count();
+        long other = results.stream().filter(r -> r.code() != 0 && r.code() != 40400).count();
+        assertEquals(1, success, "同一购物车条目并发结算仅应成功一次: " + results.stream().map(HttpResult::raw).toList());
+        assertEquals(0, other, "失败方应返回 40400 而非 50000: " + results.stream()
+                .filter(r -> r.code() != 0 && r.code() != 40400).map(HttpResult::raw).toList());
+        assertEquals(1L, count("SELECT COUNT(*) FROM orders"));
+        assertEquals(1, jdbc.queryForObject("SELECT locked FROM sku WHERE id = ?", Integer.class, product.skuS()));
+        assertEquals(0L, count("SELECT COUNT(*) FROM cart_item WHERE id = ?", Long.parseLong(cartItemId)));
     }
 
     @Test

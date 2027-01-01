@@ -9,6 +9,7 @@ import com.tb.common.spi.AuditPort;
 import com.tb.common.spi.LatePaymentHandler;
 import com.tb.common.spi.NotificationPort;
 import com.tb.common.spi.TimeProvider;
+import com.tb.common.util.JsonUtil;
 import com.tb.payment.gateway.PaymentGateway;
 import com.tb.refund.domain.Refund;
 import com.tb.refund.repository.RefundRepository;
@@ -78,7 +79,7 @@ public class LatePaymentHandlerImpl implements LatePaymentHandler {
         AuditPort ap = auditPort.getIfAvailable();
         if (ap != null) {
             ap.record(new AuditCommand(0L, "SYSTEM", "LATE_PAYMENT_REFUND", "REFUND", refund.refundNo,
-                    "SUCCESS", "{\"paymentNo\":\"" + command.paymentNo() + "\"}"));
+                    "SUCCESS", JsonUtil.toJson(java.util.Collections.singletonMap("paymentNo", command.paymentNo()))));
         }
         NotificationPort np = notificationPort.getIfAvailable();
         if (np != null) {

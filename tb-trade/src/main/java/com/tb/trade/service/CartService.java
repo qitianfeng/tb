@@ -5,6 +5,7 @@ import com.tb.catalog.api.SpuInfo;
 import com.tb.catalog.service.ProductService;
 import com.tb.common.id.SnowflakeIdGenerator;
 import com.tb.common.spi.TimeProvider;
+import com.tb.common.util.MoneyUtil;
 import com.tb.common.web.BadRequestException;
 import com.tb.common.web.ForbiddenException;
 import com.tb.common.web.NotFoundException;
@@ -90,7 +91,11 @@ public class CartService {
             Map<String, Object> m = view(item);
             items.add(m);
             if (Boolean.TRUE.equals(m.get("valid")) && Boolean.TRUE.equals(m.get("selected"))) {
-                selectedAmount += ((Number) m.get("subtotal")).longValue();
+                try {
+                    selectedAmount = Math.addExact(selectedAmount, ((Number) m.get("subtotal")).longValue());
+                } catch (ArithmeticException e) {
+                    throw new BadRequestException("购物车金额超出范围");
+                }
             }
         }
         Map<String, Object> resp = new LinkedHashMap<>();
@@ -183,6 +188,15 @@ public class CartService {
                 invalidReason = "STOCK_INSUFFICIENT";
             }
         }
+        long subtotal = 0L;
+        if (valid) {
+            try {
+                subtotal = MoneyUtil.multiply(sku.price(), item.quantity);
+            } catch (ArithmeticException e) {
+                valid = false;
+                invalidReason = "AMOUNT_OVERFLOW";
+            }
+        }
         m.put("spuId", spu == null ? null : Long.toString(spu.spuId()));
         m.put("title", spu == null ? "" : spu.title());
         List<String> images = spu == null ? List.of() : productService.parseImages(spu.imagesJson());
@@ -191,7 +205,7 @@ public class CartService {
         m.put("price", sku == null ? 0L : sku.price());
         m.put("valid", valid);
         m.put("invalidReason", invalidReason);
-        m.put("subtotal", valid ? (sku.price() * item.quantity) : 0L);
+        m.put("subtotal", subtotal);
         return m;
     }
 

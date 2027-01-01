@@ -297,6 +297,17 @@ async function main() {
     assert(data.shippingFee === 800, '运费应为 800')
   })
 
+  await step('merchant-attribute-template', async () => {
+    const attrs = await expectOk(call('GET', `/api/merchant/categories/${leafCategoryId}/attributes`, {
+      token: buyerToken
+    }), '商家读取属性模板')
+    assert(Array.isArray(attrs) && attrs.length === 2, '商家属性模板应有 2 项')
+    await expectCode(call('GET', `/api/merchant/categories/${leafCategoryId}/attributes`), 40100, '未登录读取属性模板')
+    await expectCode(call('GET', `/api/merchant/categories/${leafCategoryId}/attributes`, {
+      token: adminToken
+    }), 40300, '非商家读取属性模板')
+  })
+
   await step('product-create-on-sale', async () => {
     const created = await expectOk(call('POST', '/api/merchant/products', {
       token: buyerToken,
@@ -756,6 +767,9 @@ async function main() {
   await step('exception-40300-forbidden', async () => {
     await expectCode(call('GET', '/api/admin/dashboard/summary', { token: otherToken }), 40300, '买家访问后台')
     await expectCode(call('GET', '/api/merchant/products', { token: otherToken }), 40300, '买家访问商家商品端点')
+    await expectCode(call('GET', '/api/admin;x/shops', { token: buyerToken }), 40300, '矩阵参数绕过后台')
+    await expectCode(call('GET', '/api/admin%3Bx/shops', { token: buyerToken }), 40300, '编码矩阵参数绕过后台')
+    await expectCode(call('GET', '/api/merchant;x/products', { token: buyerToken }), 40300, '矩阵参数绕过商家')
     await expectCode(call('GET', `/api/orders/${orderNo}`, { token: otherToken }), 40300, '跨用户订单')
     await expectCode(call('GET', `/api/payments/${paymentNo}`, { token: otherToken }), 40300, '跨用户支付单')
     await expectCode(call('GET', `/api/orders/${orderNo}/logistics`, { token: otherToken }), 40300, '跨用户物流')

@@ -6,11 +6,13 @@ import com.tb.common.contract.NotifyCommand;
 import com.tb.common.id.SnowflakeIdGenerator;
 import com.tb.common.spi.AuditPort;
 import com.tb.common.spi.NotificationPort;
+import com.tb.common.spi.PaymentLookupPort;
 import com.tb.common.spi.TimeProvider;
 import com.tb.common.web.BadRequestException;
 import com.tb.common.web.ForbiddenException;
 import com.tb.common.web.InvalidStateException;
 import com.tb.common.web.NotFoundException;
+import com.tb.common.web.SystemException;
 import com.tb.payment.gateway.PaymentGateway;
 import com.tb.refund.domain.Refund;
 import com.tb.refund.repository.RefundRepository;
@@ -68,6 +70,7 @@ class RefundServiceTest {
     private ShopService shopService;
     private InventoryService inventoryService;
     private PaymentGateway paymentGateway;
+    private PaymentLookupPort paymentLookupPort;
     private AuditPort auditPort;
     private NotificationPort notificationPort;
     private UserService userService;
@@ -83,6 +86,8 @@ class RefundServiceTest {
         shopService = mock(ShopService.class);
         inventoryService = mock(InventoryService.class);
         paymentGateway = mock(PaymentGateway.class);
+        paymentLookupPort = mock(PaymentLookupPort.class);
+        when(paymentLookupPort.findPaymentNoByOrderNo("O50")).thenReturn(Optional.of("P1"));
         auditPort = mock(AuditPort.class);
         notificationPort = mock(NotificationPort.class);
         userService = mock(UserService.class);
@@ -93,7 +98,8 @@ class RefundServiceTest {
         ObjectProvider<NotificationPort> np = mock(ObjectProvider.class);
         when(np.getIfAvailable()).thenReturn(notificationPort);
         service = new RefundService(refundRepository, refundStateMachine, orderService, orderStateMachine,
-                shopService, inventoryService, paymentGateway, new SnowflakeIdGenerator(1), () -> NOW,
+                shopService, inventoryService, paymentGateway, paymentLookupPort,
+                new SnowflakeIdGenerator(1), () -> NOW,
                 ap, np, userService, DEADLINE, "13900000000");
 
         shop = new Shop();
@@ -248,7 +254,7 @@ class RefundServiceTest {
         Map<String, Object> resp = service.merchantAgree(2L, "R70");
         assertEquals("REFUNDED", resp.get("status"));
         assertEquals("REFUNDED", resp.get("orderStatus"));
-        verify(paymentGateway).refund("O50", "R70", 6797L);
+        verify(paymentGateway).refund("P1", "R70", 6797L);
         InOrder order = inOrder(inventoryService);
         order.verify(inventoryService).restock("R70", 11L, 2, true);
         order.verify(inventoryService).restock("R70", 12L, 1, true);
@@ -264,7 +270,7 @@ class RefundServiceTest {
         when(refundStateMachine.agree(eq("R70"), eq("PENDING_MERCHANT"), eq(2L), any())).thenReturn(true);
         when(orderStateMachine.transit(eq("O50"), any(), any(), any(), any(), anyLong(), any())).thenReturn(true);
         service.merchantAgree(2L, "R70");
-        verify(paymentGateway).refund("O50", "R70", 6797L);
+        verify(paymentGateway).refund("P1", "R70", 6797L);
         verify(inventoryService, never()).restock(anyString(), anyLong(), anyInt(), anyBoolean());
     }
 
@@ -342,7 +348,7 @@ class RefundServiceTest {
         when(refundStateMachine.agree(eq("R70"), eq("ARBITRATING"), eq(99L), any())).thenReturn(true);
         when(orderStateMachine.transit(eq("O50"), any(), any(), any(), any(), anyLong(), any())).thenReturn(true);
         assertEquals("REFUNDED", service.adminArbitrate(99L, "R70", true, null).get("status"));
-        verify(paymentGateway).refund("O50", "R70", 6797L);
+        verify(paymentGateway).refund("P1", "R70", 6797L);
 
         Refund r71 = refund("ARBITRATING");
         r71.refundNo = "R71";
@@ -388,6 +394,28 @@ class RefundServiceTest {
         when(userService.adminUserId("13900000000")).thenReturn(0L);
         assertTrue(service.transferOne("R70"));
         verify(notificationPort, times(1)).notify(any(NotifyCommand.class));
+    }
+
+    @Test
+    void merchantRejectStoresSpecialReasonAsValidJsonAndRefundUsesPaymentNo() throws Exception {
+        Refund r = refund("PENDING_MERCHANT");
+        when(refundRepository.findByRefundNo("R70")).thenReturn(Optional.of(r));
+        String reason = "a\\b\nc\"d\t";
+        when(refundStateMachine.reject(eq("R70"), eq("PENDING_MERCHANT"), eq(2L), eq(reason.trim()), any())).thenReturn(true);
+        when(orderStateMachine.transit(eq("O50"), any(), any(), any(), any(), anyLong(), eq(reason.trim()))).thenReturn(true);
+        service.merchantReject(2L, "R70", reason);
+        ArgumentCaptor<AuditCommand> captor = ArgumentCaptor.forClass(AuditCommand.class);
+        verify(auditPort).record(captor.capture());
+        com.fasterxml.jackson.databind.JsonNode detail =
+                new com.fasterxml.jackson.databind.ObjectMapper().readTree(captor.getValue().detailJson());
+        assertEquals(reason.trim(), detail.path("reason").asText());
+
+        when(paymentLookupPort.findPaymentNoByOrderNo("O50")).thenReturn(Optional.empty());
+        when(refundRepository.findByRefundNo("R70")).thenReturn(Optional.of(refund("PENDING_MERCHANT")));
+        when(refundStateMachine.agree(eq("R70"), eq("PENDING_MERCHANT"), eq(2L), any())).thenReturn(true);
+        when(orderStateMachine.transit(eq("O50"), any(), any(), any(), any(), anyLong(), any())).thenReturn(true);
+        assertThrows(SystemException.class, () -> service.merchantAgree(2L, "R70"));
+        verify(paymentGateway, never()).refund(any(), any(), anyLong());
     }
 
     @Test

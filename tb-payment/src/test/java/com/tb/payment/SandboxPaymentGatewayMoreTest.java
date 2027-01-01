@@ -29,6 +29,17 @@ class SandboxPaymentGatewayMoreTest {
     }
 
     @Test
+    void rejectsTimestampOutsideWindowIncludingLongExtremes() {
+        SandboxPaymentGateway gateway = new SandboxPaymentGateway("secret");
+        for (String ts : new String[]{Long.toString(Long.MIN_VALUE), Long.toString(Long.MAX_VALUE),
+                Long.toString(Instant.now().getEpochSecond() - 301),
+                Long.toString(Instant.now().getEpochSecond() + 301)}) {
+            String sig = gateway.sign("P1", 100L, "N1", ts);
+            assertThrows(ForbiddenException.class, () -> gateway.verify("P1", 100L, "N1", ts, sig), ts);
+        }
+    }
+
+    @Test
     void refundIsNoOp() {
         SandboxPaymentGateway gateway = new SandboxPaymentGateway("secret");
         assertDoesNotThrow(() -> gateway.refund("P1", "R1", 100L));

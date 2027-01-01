@@ -43,6 +43,7 @@ import java.util.Set;
 
 @Service
 public class ProductService {
+    public static final long MAX_SKU_PRICE = 99_999_999L;
     private final SpuRepository spuRepository;
     private final SkuRepository skuRepository;
     private final SkuSpecRepository skuSpecRepository;
@@ -315,6 +316,7 @@ public class ProductService {
         Set<String> signatures = new HashSet<>();
         for (SkuRequest s : skus) {
             if (s.price() == null || s.price() < 0) throw new BadRequestException("SKU价格不能为负");
+            if (s.price() > MAX_SKU_PRICE) throw new BadRequestException("SKU价格不能超过99999999分");
             if (s.stock() == null || s.stock() < 0) throw new BadRequestException("SKU库存不能为负");
             List<SpecRequest> specs = s.specs() == null ? List.of() : s.specs();
             Set<Long> specAttrs = new HashSet<>();
@@ -355,6 +357,7 @@ public class ProductService {
         if (skus.isEmpty()) throw new BadRequestException("上架商品至少需要1个SKU");
         for (Sku sku : skus) {
             if (sku.price == null || sku.price <= 0) throw new BadRequestException("SKU价格必须大于0");
+            if (sku.price > MAX_SKU_PRICE) throw new BadRequestException("SKU价格不能超过99999999分");
             if (sku.stock == null || sku.stock < 0) throw new BadRequestException("SKU库存不能为负");
         }
         List<AttributeDef> template = attributeService.template(spu.categoryId);
@@ -405,6 +408,12 @@ public class ProductService {
         for (Sku s : existing) existingById.put(s.id, s);
         Set<Long> kept = new HashSet<>();
         Instant now = timeProvider.now();
+        // 先为已有 SKU 写入临时签名并 flush，避免交换/调整规格时中间态触发 uk_sku_spec 唯一约束冲突
+        for (Sku old : existing) {
+            old.specSignature = "#tmp#" + old.id;
+            old.updatedAt = now;
+            skuRepository.saveAndFlush(old);
+        }
         for (SkuRequest req : v.skus) {
             Sku sku;
             if (req.skuId() != null && !req.skuId().isBlank()) {
@@ -417,9 +426,13 @@ public class ProductService {
                 sku.stock = req.stock();
                 sku.specSignature = signature(req.specs());
                 sku.updatedAt = now;
-                skuRepository.save(sku);
-                skuSpecRepository.deleteBySkuId(skuId);
-                skuSpecRepository.flush();
+                try {
+                    skuRepository.save(sku);
+                    skuSpecRepository.deleteBySkuId(skuId);
+                    skuSpecRepository.flush();
+                } catch (DataIntegrityViolationException e) {
+                    throw new BadRequestException("SKU规格组合重复");
+                }
             } else {
                 if (existingSpuId != null && req.skuId() != null) throw new BadRequestException("SKU ID格式不正确");
                 sku = new Sku();
