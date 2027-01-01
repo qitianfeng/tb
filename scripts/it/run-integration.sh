@@ -9,6 +9,10 @@
 #      在临时目录初始化并启动本地实例，测试结束后停止并清理。
 #   4. 以上均不可用时以非零退出，不会静默跳过集成测试。
 #
+# 本地工具链：若设置了 TB_IT_TOOLS_DIR，或仓库上级目录/仓库根目录存在 .tools 目录，
+# 则优先使用其中的 jdk/、maven/、mysql/、redis/、rootfs/（libaio）与 m2/（本地仓库），
+# 便于在无 Docker、无系统级 MySQL/Redis 的沙箱中重复执行。
+#
 # 用法：
 #   sh scripts/it/run-integration.sh
 #   TB_IT_MYSQLD=/opt/mysql8/bin/mysqld TB_IT_REDIS_SERVER=/path/redis-server sh scripts/it/run-integration.sh
@@ -16,6 +20,31 @@ set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$ROOT_DIR"
+
+TOOLS_DIR="${TB_IT_TOOLS_DIR:-}"
+if [ -z "$TOOLS_DIR" ]; then
+  for candidate in "$ROOT_DIR/../.tools" "$ROOT_DIR/.tools"; do
+    if [ -d "$candidate" ]; then TOOLS_DIR="$candidate"; break; fi
+  done
+fi
+if [ -n "$TOOLS_DIR" ] && [ -d "$TOOLS_DIR" ]; then
+  if [ -x "$TOOLS_DIR/jdk/bin/java" ]; then
+    export JAVA_HOME="$TOOLS_DIR/jdk"
+    export PATH="$JAVA_HOME/bin:$PATH"
+  fi
+  if [ -x "$TOOLS_DIR/maven/bin/mvn" ]; then
+    export PATH="$TOOLS_DIR/maven/bin:$PATH"
+  fi
+  for libdir in "$TOOLS_DIR/rootfs/usr/lib/x86_64-linux-gnu" "$TOOLS_DIR/rootfs/lib/x86_64-linux-gnu" "$TOOLS_DIR/mysql/lib/private"; do
+    if [ -d "$libdir" ]; then
+      export LD_LIBRARY_PATH="$libdir${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+    fi
+  done
+  if [ -d "$TOOLS_DIR/m2" ]; then
+    export MAVEN_OPTS="${MAVEN_OPTS:+$MAVEN_OPTS }-Dmaven.repo.local=$TOOLS_DIR/m2"
+  fi
+  echo "[it] 使用本地工具链：$TOOLS_DIR"
+fi
 
 TMP_DIR=""
 LOCAL_MYSQL_PID=""
@@ -94,7 +123,13 @@ elif docker info >/dev/null 2>&1; then
   export TB_IT_REDIS_HOST=127.0.0.1 TB_IT_REDIS_PORT="$REDIS_PORT"
 else
   MYSQLD_BIN="${TB_IT_MYSQLD:-$(command -v mysqld || true)}"
+  if [ -z "$MYSQLD_BIN" ] && [ -n "$TOOLS_DIR" ] && [ -x "$TOOLS_DIR/mysql/bin/mysqld" ]; then
+    MYSQLD_BIN="$TOOLS_DIR/mysql/bin/mysqld"
+  fi
   REDIS_BIN="${TB_IT_REDIS_SERVER:-$(command -v redis-server || true)}"
+  if [ -z "$REDIS_BIN" ] && [ -n "$TOOLS_DIR" ] && [ -x "$TOOLS_DIR/redis/redis-server" ]; then
+    REDIS_BIN="$TOOLS_DIR/redis/redis-server"
+  fi
   if [ -z "$MYSQLD_BIN" ] || [ ! -x "$MYSQLD_BIN" ] || [ -z "$REDIS_BIN" ] || [ ! -x "$REDIS_BIN" ]; then
     echo "未找到可用的 MySQL/Redis：请提供 TB_IT_DB_URL（外部实例）、启用 Docker，或设置 TB_IT_MYSQLD 与 TB_IT_REDIS_SERVER" >&2
     exit 1
