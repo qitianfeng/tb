@@ -98,6 +98,13 @@ cd web/admin && npm ci && npm run build
 ## 6. E2E 与压测
 
 ```bash
+# 一键 E2E：自动启动临时 MySQL/Redis 与后端（随机端口），注入缩短后的超时配置，
+# 执行 34 个主流程/异常/时间类/并发用例，结束后停止进程并删除临时库。
+bash scripts/e2e/run-e2e.sh
+# 等价于 check.sh e2e；本地工具链可用 TB_E2E_TOOLS_DIR 指定（默认自动发现仓库上级/根目录 .tools）。
+
+# 对已有后端执行 E2E（需自行启动带缩短超时配置的服务，例如 --spring.profiles.active=local）：
+export TB_E2E_BASE_URL=http://localhost:8080
 export TB_ADMIN_PHONE=...
 export TB_ADMIN_PASSWORD=...
 export TB_PAYMENT_CALLBACK_SECRET=...
@@ -108,6 +115,7 @@ node scripts/load/mixed-concurrency.mjs --base-url http://localhost:8080 --sku-i
 ```
 
 E2E 每次生成唯一手机号/类目/店铺/商品/幂等键，可重复执行；输出不包含 token、密码、签名与完整手机号。
+一键入口的临时数据库/Redis 与测试数据在退出时整体销毁；对已有后端执行时使用唯一测试数据、不清理历史数据。
 
 ## 7. 关键约定
 
