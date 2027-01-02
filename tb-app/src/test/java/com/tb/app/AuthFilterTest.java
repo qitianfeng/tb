@@ -200,7 +200,8 @@ class AuthFilterTest {
         String[] paths = {
                 "/api/admin;x/shops", "/api/admin;x/categories", "/api/admin%3Bx/shops",
                 "/api/admin//shops", "/api/admin/./shops", "/api/admin/../admin/shops",
-                "/api/merchant;x/orders", "/api/admin/shops;x"
+                "/api/merchant;x/orders", "/api/admin/shops;x",
+                "/api/admin\\shops", "/api/admin\u0000/shops", "/api/admin\r/shops", "/api/admin\n/shops"
         };
         for (String p : paths) {
             MockHttpServletRequest req = request("GET", p);
