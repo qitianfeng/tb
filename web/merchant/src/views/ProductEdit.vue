@@ -20,7 +20,7 @@
         <input v-else v-model="attrValues[a.id]" />
       </div>
     </div>
-    <div v-if="attributes.length">
+    <div>
       <h3>SKU</h3>
       <div v-for="(s, idx) in form.skus" :key="idx" class="card">
         <div class="row">

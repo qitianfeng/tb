@@ -7,6 +7,8 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
+import org.springframework.core.env.Environment;
+import org.springframework.core.env.Profiles;
 import org.springframework.stereotype.Component;
 
 import java.util.List;
@@ -17,16 +19,16 @@ public class AdminSeeder implements ApplicationRunner {
     private final UserService userService;
     private final String adminPhone;
     private final String adminPassword;
-    private final String activeProfiles;
+    private final Environment environment;
 
     public AdminSeeder(UserService userService,
                        @Value("${tb.admin.phone:}") String adminPhone,
                        @Value("${tb.admin.password:}") String adminPassword,
-                       @Value("${spring.profiles.active:}") String activeProfiles) {
+                       Environment environment) {
         this.userService = userService;
         this.adminPhone = adminPhone;
         this.adminPassword = adminPassword;
-        this.activeProfiles = activeProfiles == null ? "" : activeProfiles;
+        this.environment = environment;
     }
 
     @Override
@@ -50,10 +52,6 @@ public class AdminSeeder implements ApplicationRunner {
     }
 
     private boolean isTestProfile() {
-        for (String profile : activeProfiles.split(",")) {
-            String p = profile.trim();
-            if ("test".equalsIgnoreCase(p) || "it".equalsIgnoreCase(p)) return true;
-        }
-        return false;
+        return environment.acceptsProfiles(Profiles.of("test", "it"));
     }
 }

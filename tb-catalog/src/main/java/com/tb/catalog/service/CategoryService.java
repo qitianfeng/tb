@@ -6,6 +6,7 @@ import com.tb.catalog.api.CategoryInfo;
 import com.tb.catalog.domain.Category;
 import com.tb.catalog.repository.CategoryRepository;
 import com.tb.catalog.repository.SpuRepository;
+import com.tb.common.util.JsonUtil;
 import com.tb.common.contract.AuditCommand;
 import com.tb.common.id.SnowflakeIdGenerator;
 import com.tb.common.spi.AuditPort;
@@ -137,7 +138,7 @@ public class CategoryService implements CategoryLookupPort {
         } catch (DataIntegrityViolationException e) {
             throw new BadRequestException("类目编码已存在");
         }
-        audit("CATEGORY_CREATE", c.id, "{\"code\":\"" + code + "\"}");
+        audit("CATEGORY_CREATE", c.id, JsonUtil.toJson(java.util.Map.of("code", code)));
         evict();
         return toMap(c);
     }
@@ -175,7 +176,7 @@ public class CategoryService implements CategoryLookupPort {
         c.status = enabled ? "ENABLED" : "DISABLED";
         c.updatedAt = timeProvider.now();
         categoryRepository.saveAndFlush(c);
-        audit("CATEGORY_STATUS", c.id, "{\"enabled\":" + enabled + "}");
+        audit("CATEGORY_STATUS", c.id, JsonUtil.toJson(java.util.Map.of("enabled", enabled)));
         evict();
         Map<String, Object> resp = new LinkedHashMap<>();
         resp.put("id", Long.toString(c.id));
