@@ -1,0 +1,6 @@
+package com.tb.trade.domain;
+
+public enum OrderAction {
+    CREATE, PAY_SUCCESS, TIMEOUT_CLOSE, SHIP, APPLY_REFUND, CONFIRM_RECEIPT, AUTO_CONFIRM,
+    REFUND_AGREE, REFUND_REJECT
+}
