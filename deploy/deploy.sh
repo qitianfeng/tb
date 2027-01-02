@@ -2,7 +2,7 @@
 # 本地沙箱部署：构建后端产物，启动临时 MySQL/Redis 与 Spring Boot 服务，
 # 执行全链路冒烟验证，并在退出时清理临时实例与数据。
 # 真实生产部署（外部数据库、镜像发布、域名/网关切换）需由运维按 sdd/12-release-notes.md 执行。
-set -euo pipefail
+set -eu
 
 cd "$(dirname "$0")/.."
 
